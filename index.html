@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>年度雀神排行榜 - 班底專用</title>
+    <!-- 使用 Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 使用 Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; }
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+    <div id="root"></div>
+
+    <!-- React 依賴 -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        const App = () => {
+            // 狀態管理
+            const [sessions, setSessions] = useState(() => {
+                const saved = localStorage.getItem('gh_mahjong_sessions');
+                return saved ? JSON.parse(saved) : [];
+            });
+            const [players, setPlayers] = useState(() => {
+                const saved = localStorage.getItem('gh_mahjong_players');
+                return saved ? JSON.parse(saved) : ['玩家A', '玩家B', '玩家C', '玩家D'];
+            });
+            const [showSuccess, setShowSuccess] = useState(false);
+            const [newSession, setNewSession] = useState({
+                date: new Date().toISOString().split('T')[0],
+                scores: {}
+            });
+
+            // 每次 sessions 或 players 改變就 save 入 localStorage
+            useEffect(() => {
+                localStorage.setItem('gh_mahjong_sessions', JSON.stringify(sessions));
+                localStorage.setItem('gh_mahjong_players', JSON.stringify(players));
+            }, [sessions, players]);
+
+            // 初始化新局分數
+            useEffect(() => {
+                const initialScores = {};
+                players.forEach(p => initialScores[p] = 0);
+                setNewSession(prev => ({ ...prev, scores: initialScores }));
+            }, [players.length]);
+
+            const handleScoreChange = (player, val) => {
+                setNewSession(prev => ({
+                    ...prev,
+                    scores: { ...prev.scores, [player]: parseInt(val) || 0 }
+                }));
+            };
+
+            const addSession = () => {
+                const total = Object.values(newSession.scores).reduce((a, b) => a + b, 0);
+                if (total !== 0) {
+                    alert(`分數唔平衡！目前總和係 ${total}。\n請確保贏嗰份同輸嗰份加埋等於 0。`);
+                    return;
+                }
+
+                setSessions([ { ...newSession }, ...sessions ]);
+                setShowSuccess(true);
+                setTimeout(() => setShowSuccess(false), 2000);
+                
+                const resetScores = {};
+                players.forEach(p => resetScores[p] = 0);
+                setNewSession({
+                    date: new Date().toISOString().split('T')[0],
+                    scores: resetScores
+                });
+            };
+
+            const deleteSession = (idx) => {
+                if(confirm('真係要刪除呢條紀錄？')) {
+                    setSessions(sessions.filter((_, i) => i !== idx));
+                }
+            };
+
+            const exportToCSV = () => {
+                if (sessions.length === 0) return;
+                let csvContent = "\uFEFF日期," + players.join(",") + "\n";
+                sessions.forEach(s => {
+                    const row = [s.date, ...players.map(p => s.scores[p] || 0)];
+                    csvContent += row.join(",") + "\n";
+                });
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = `雀神戰績_${new Date().toLocaleDateString()}.csv`;
+                link.click();
+            };
+
+            const stats = useMemo(() => {
+                return players.map(player => {
+                    const total = sessions.reduce((sum, s) => sum + (s.scores[player] || 0), 0);
+                    const wins = sessions.filter(s => (s.scores[player] || 0) > 0).length;
+                    return { name: player, total, wins };
+                }).sort((a, b) => b.total - a.total);
+            }, [sessions, players]);
+
+            return (
+                <div className="p-4 md:p-8 max-w-4xl mx-auto">
+                    <header className="mb-8 flex flex-col md:flex-row justify-between items-center gap-4">
+                        <div>
+                            <h1 className="text-3xl font-black text-emerald-800 flex items-center gap-2 italic">
+                                <i data-lucide="trophy" class="text-yellow-500"></i> 年度雀神排行榜
+                            </h1>
+                            <p className="text-slate-400 text-xs mt-1 font-bold tracking-widest uppercase">
+                                數據儲存於此瀏覽器 • 獨立運行版
+                            </p>
+                        </div>
+                        <button onClick={exportToCSV} className="bg-white border border-slate-200 px-5 py-2.5 rounded-2xl text-sm font-bold shadow-sm hover:bg-slate-50 flex items-center gap-2">
+                            <i data-lucide="download" size="18"></i> 匯出 Excel
+                        </button>
+                    </header>
+
+                    {/* 排行榜 */}
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+                        {stats.map((s, idx) => (
+                            <div key={s.name} className={`p-5 rounded-3xl bg-white shadow-sm border-b-4 ${s.total >= 0 ? 'border-emerald-500' : 'border-rose-400'}`}>
+                                <span className="text-[10px] font-black text-slate-300 uppercase tracking-widest">{idx === 0 ? '🏆 榜首' : `RANK ${idx + 1}`}</span>
+                                <h3 className="text-lg font-bold text-slate-800 truncate">{s.name}</h3>
+                                <p className={`text-2xl font-black ${s.total >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+                                    {s.total > 0 ? `+${s.total}` : s.total}
+                                </p>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                        {/* 入數區 */}
+                        <div className="lg:col-span-1 bg-white p-6 rounded-[2rem] shadow-xl relative overflow-hidden h-fit border border-slate-100">
+                            {showSuccess && (
+                                <div className="absolute inset-0 bg-emerald-600 flex flex-col items-center justify-center text-white z-10">
+                                    <i data-lucide="check-circle" size="48"></i>
+                                    <span className="font-black mt-2">紀錄成功！</span>
+                                </div>
+                            )}
+                            <h2 className="text-xl font-black mb-6 flex items-center gap-2"><i data-lucide="plus-circle" class="text-blue-500"></i> 快速入數</h2>
+                            <div className="space-y-4">
+                                <div className="bg-slate-50 p-4 rounded-2xl">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase">對局日期</label>
+                                    <input type="date" value={newSession.date} onChange={e => setNewSession({...newSession, date: e.target.value})} className="w-full bg-transparent border-none font-bold outline-none" />
+                                </div>
+                                {players.map(p => (
+                                    <div key={p} className="flex items-center gap-3 bg-slate-50 p-4 rounded-2xl border border-transparent focus-within:border-blue-200">
+                                        <span className="text-sm font-bold text-slate-600 w-16 truncate">{p}</span>
+                                        <input type="number" value={newSession.scores[p] || ''} onChange={e => handleScoreChange(p, e.target.value)} placeholder="0" className="flex-1 bg-transparent border-none text-right font-black text-lg outline-none" />
+                                    </div>
+                                ))}
+                                <button onClick={addSession} className="w-full bg-slate-900 text-white font-black py-4 rounded-2xl shadow-lg active:scale-95 transition-all mt-4">確認並存檔</button>
+                            </div>
+                        </div>
+
+                        {/* 歷史區 */}
+                        <div className="lg:col-span-2 bg-white p-6 rounded-[2rem] shadow-xl border border-slate-100 overflow-hidden">
+                            <h2 className="text-xl font-black mb-6 flex items-center gap-2"><i data-lucide="history" class="text-purple-500"></i> 歷史戰績</h2>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <thead>
+                                        <tr className="text-left text-[10px] text-slate-400 uppercase tracking-widest border-b">
+                                            <th className="pb-4">日期</th>
+                                            {players.map(p => <th key={p} className="pb-4 text-right px-2">{p}</th>)}
+                                            <th className="pb-4"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-50">
+                                        {sessions.map((s, idx) => (
+                                            <tr key={idx} className="group">
+                                                <td className="py-4 text-[10px] font-bold text-slate-400">{s.date}</td>
+                                                {players.map(p => (
+                                                    <td key={p} className={`py-4 text-right font-black px-2 ${s.scores[p] > 0 ? 'text-emerald-600' : s.scores[p] < 0 ? 'text-rose-500' : 'text-slate-300'}`}>
+                                                        {s.scores[p] > 0 ? `+${s.scores[p]}` : s.scores[p] === 0 ? '-' : s.scores[p]}
+                                                    </td>
+                                                ))}
+                                                <td className="py-4 text-right">
+                                                    <button onClick={() => deleteSession(idx)} className="text-slate-200 hover:text-rose-500 opacity-0 group-hover:opacity-100"><i data-lucide="trash-2" size="14"></i></button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    {/* 管理玩家 */}
+                    <div className="mt-8 bg-white p-6 rounded-[2rem] border border-slate-100 flex flex-col md:flex-row items-center justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                            <i data-lucide="users" class="text-blue-500"></i>
+                            <div>
+                                <h3 className="text-sm font-black uppercase">班底管理</h3>
+                                <p className="text-[10px] text-slate-400">修改名稱會即時生效</p>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            {players.map((p, i) => (
+                                <div key={i} className="flex items-center bg-slate-50 rounded-xl px-3 py-1 border group">
+                                    <input value={p} onChange={e => {
+                                        const next = [...players];
+                                        next[i] = e.target.value;
+                                        setPlayers(next);
+                                    }} className="bg-transparent border-none text-xs font-bold w-20 text-center outline-none" />
+                                    <button onClick={() => setPlayers(players.filter((_, idx) => idx !== i))} className="text-slate-300 hover:text-rose-500 ml-1 opacity-0 group-hover:opacity-100"><i data-lucide="x" size="12"></i></button>
+                                </div>
+                            ))}
+                            <button onClick={() => setPlayers([...players, `新玩家${players.length + 1}`])} className="bg-blue-50 text-blue-600 px-4 py-2 rounded-xl text-xs font-black">+ 增加</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+        
+        // 渲染完後初始化圖示
+        setTimeout(() => lucide.createIcons(), 500);
+    </script>
+</body>
+</html>
